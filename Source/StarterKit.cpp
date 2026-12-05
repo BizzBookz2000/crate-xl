@@ -92,6 +92,28 @@ std::vector<std::pair<juce::String, juce::AudioBuffer<float>>> buildKit()
 } // namespace
 
 // Writes the kit if needed and loads it into banks A (drums) and B (keys) of an empty session.
+void ensureStarterKitFiles()
+{
+    auto folder = Engine::getSamplesFolder().getChildFile ("Crate Starter Kit");
+    const char* names[] = { "Kick", "Snare", "Closed Hat", "Open Hat", "Clap", "Rim", "Low Tom", "Mid Tom", "High Tom", "Crash",
+                            "Cowbell", "Shaker", "Conga", "Snap", "Sub Boom", "Noise Riser", "Soft Keys", "Round Bass" };
+    bool missing = false;
+    for (auto* n : names)
+    {
+        const auto f = folder.getChildFile (juce::String (n) + ".wav");
+        if (! f.existsAsFile() || f.getSize() < 64) missing = true;
+    }
+    if (! missing) return;
+    folder.createDirectory();
+    for (auto& [name, buf] : buildKit())
+    {
+        const auto f = folder.getChildFile (name + ".wav");
+        if (f.existsAsFile() && f.getSize() >= 64) continue;
+        f.deleteFile();
+        if (auto w = createWavWriter (f, sr, 2, 24)) w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+    }
+}
+
 void loadStarterKit()
 {
     auto& e = Engine::get();

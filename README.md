@@ -4,7 +4,7 @@ Copyright © ILLAHTAINMENT. All rights reserved.
 
 Crate XL is a pad sampler, sequencer and mixer for Windows and macOS. It's built around the classic pad-production workflow: **Performance → Editor → Sequencer → Mixer**, with 128 banks of 128 pads, multi-layer sampling, a song / scenes / pattern sequencer, a full mixer with unlimited effects, VST3 hosting (and Audio Units on macOS), and MIDI learn.
 
-On first launch Crate XL builds a small starter kit: an original drum kit plus keys and bass sounds, with a groove pattern. You can play straight away.
+Crate XL starts with a blank session. The starter kit (an original drum kit plus keys and bass sounds) is saved in `Samples/Crate Starter Kit`, ready to drag onto the pads. **Load demo session** in the main menu sets up the kit with a groove to play straight away.
 
 ---
 
@@ -77,7 +77,14 @@ You can also pass `-DCRATE_PRODUCT_NAME="My Name"` when configuring. The build s
 
 ### Editor view
 
-- **Duplicate bank** (in the bank menu on the Performance screen, and in the Banks menu in the Editor) copies every pad, sample, setting and pattern into the next free bank.
+- **Duplicate bank**: right-click a bank tab (or press and hold it on a touch screen), or use the Banks menu in the Editor. There are two choices:
+  - **Duplicate bank**: copies the sounds (every pad, sample and setting) into the next free bank, with one empty pattern.
+  - **Duplicate bank with performance**: also copies the patterns, the bank's clips in the song, its scene slots and its song automation.
+- **Kits**:
+  - Drag a sample folder (or a `.crbank`) from the browser onto a pad. The whole kit loads onto that pad and the ones after it. Drop it on a bank letter to load it into that bank.
+  - Folders dragged in from Finder or Explorer work the same way.
+  - The browser's item menu has **Load kit** options, including into a new bank.
+- **Press and hold** works like right-click on touch screens: on bank tabs, in the song timeline (clips, empty space, track names) and on browser items.
 - The **Banks** button (the pads icon next to the bank name) picks a bank (any of the 128). It also makes a new bank, duplicates the current one, copies a bank and pastes it over another or into a new one, renames, clears or deletes.
 
 - Pad selector, channel settings (volume, pan, sends, choke group, link group, pad note, keys mode, output, MIDI setup), and the layers & samples list.
@@ -119,7 +126,7 @@ You can also pass `-DCRATE_PRODUCT_NAME="My Name"` when configuring. The build s
   - Shortcuts: Ctrl/Cmd + C copy, + V paste at the playhead, + D duplicate, + A select all. Delete removes the selection.
   - Right-click an empty spot to **Paste here**.
 - **Copy a sequence**: right-click song clips → Copy (sequence + patterns), then Paste at playhead. The pasted clips get their own copies of the patterns, so editing them doesn't change the originals. "Paste onto <bank>" puts them on the selected bank's track. The pattern menu also has Copy pattern / Paste pattern, which works across banks.
-- **Pattern**: piano roll for pads and for keys-mode pads (128 keys). Tools: select, draw and paint. Quantize with swing, a velocity lane, copy/paste, double the pattern, and pattern automation lanes.
+- **Pattern**: piano roll for pads and for keys-mode pads (128 keys). Notes recorded by tapping a keys-mode pad show on the pad's own note, so they can always be seen and deleted. Tools: select, draw and paint. Quantize with swing, a velocity lane, copy/paste, double the pattern, and pattern automation lanes.
 
 ### Mixer view
 

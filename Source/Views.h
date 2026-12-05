@@ -18,7 +18,8 @@ bool handlePadKeyDown (const juce::KeyPress& key);
 void handlePadKeyStates();
 
 // First-launch content (StarterKit.cpp)
-void loadStarterKit();
+void loadStarterKit();          // the demo session: kit on bank A, keys on B, a groove in the song
+void ensureStarterKitFiles();   // writes the kit WAVs to Samples/Crate Starter Kit (no pads touched)
 
 // Settings (Settings.cpp)
 void showSettingsDialog (int initialTab = 0);

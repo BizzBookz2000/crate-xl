@@ -334,7 +334,10 @@ public:
     bool pasteBank (int bank, juce::String& error);
     bool hasBankClipboard() const;
     int firstFreeBank() const;   // -1 when all 128 banks are in use
-    int duplicateBank (int bank, juce::String& error);   // copy of pads, samples, settings and patterns in the next free bank; -1 on failure
+    // Copy a bank into the next free one; -1 on failure.
+    // withPerformance = false: pads, samples and settings (one empty pattern).
+    // withPerformance = true: also its patterns, its clips in the song, its scene slots and its song automation.
+    int duplicateBank (int bank, juce::String& error, bool withPerformance = true);
 
     // Pattern clipboard (works across banks: pads keep their numbers)
     void copyPattern (int bank, int pattern);

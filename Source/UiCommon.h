@@ -162,6 +162,26 @@ public:
 // Effects
 // ============================================================================
 // Card that edits one insert slot: header (power, name, menu) + parameter knobs.
+// Press and hold (touch screens have no right-click): fires once if the pointer stays put
+// for ~half a second. Call begin() from mouseDown, moved() from mouseDrag, end() from mouseUp.
+struct LongPress : private juce::Timer
+{
+    std::function<void()> action;
+    bool fired = false;
+    void begin (const juce::MouseEvent& e, std::function<void()> onHold)
+    {
+        action = std::move (onHold);
+        startPos = e.getScreenPosition();
+        fired = false;
+        startTimer (550);
+    }
+    void moved (const juce::MouseEvent& e) { if (isTimerRunning() && e.getScreenPosition().getDistanceFrom (startPos) > 10) stopTimer(); }
+    void end() { stopTimer(); }
+private:
+    void timerCallback() override { stopTimer(); fired = true; if (action) action(); }
+    juce::Point<int> startPos;
+};
+
 class EffectCard : public juce::Component, private juce::Timer
 {
 public:
@@ -274,6 +294,11 @@ int getMidiAction (const juce::Component& c);   // -1 when untagged
 
 // Bank chooser with new / duplicate / copy / paste / rename / clear / delete.
 void showBanksMenu (juce::Component* target);
+
+// Kits: a folder of samples (or a .crbank) loads onto consecutive pads.
+juce::Array<juce::File> kitSamplesIn (const juce::File& folder);   // audio files, natural order (one level down if the folder has none)
+int loadKitToPads (const juce::File& kit, int bank, int startPad); // folder or .crbank; returns pads loaded (-1 on error, message shown)
+bool isKitSource (const juce::File& f);                             // a folder with samples, or a .crbank
 
 // Resample submenu for a channel (bounce / bounce with sends / freeze / unfreeze); ids 901-905.
 // Stem separation: split audio into Vocals / Drums / Bass / Other pads in a new bank

@@ -1568,6 +1568,79 @@ int getMidiAction (const juce::Component& c) { return c.getProperties().getWithD
 // ============================================================================
 // Banks menu (Editor header): pick, create, duplicate, copy / paste banks
 // ============================================================================
+juce::Array<juce::File> kitSamplesIn (const juce::File& folder)
+{
+    juce::Array<juce::File> files;
+    auto collect = [&files] (const juce::File& dir, bool recursive)
+    {
+        for (const auto& entry : juce::RangedDirectoryIterator (dir, recursive, "*", juce::File::findFiles | juce::File::ignoreHiddenFiles))
+        {
+            if (isAudioFile (entry.getFile())) files.add (entry.getFile());
+            if (files.size() >= cr::numPads) break;
+        }
+    };
+    if (! folder.isDirectory()) return files;
+    collect (folder, false);
+    if (files.isEmpty()) collect (folder, true);   // kits often keep their samples in sub-folders
+    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
+    {
+        const auto pa = a.getParentDirectory().getFullPathName(), pb = b.getParentDirectory().getFullPathName();
+        if (pa != pb) return pa.compareNatural (pb) < 0;
+        return a.getFileName().compareNatural (b.getFileName()) < 0;
+    });
+    return files;
+}
+
+bool isKitSource (const juce::File& f)
+{
+    if (f.hasFileExtension ("crbank")) return true;
+    if (! f.isDirectory()) return false;
+    for (const auto& entry : juce::RangedDirectoryIterator (f, true, "*", juce::File::findFiles | juce::File::ignoreHiddenFiles))
+        if (isAudioFile (entry.getFile())) return true;
+    return false;
+}
+
+int loadKitToPads (const juce::File& kit, int bank, int startPad)
+{
+    auto& e = Engine::get();
+    if (! juce::isPositiveAndBelow (bank, cr::numBanks)) return -1;
+    juce::String err;
+    if (kit.hasFileExtension ("crbank"))
+    {
+        e.checkpoint();
+        e.createBank (bank);
+        e.loadBankPreset (bank, kit, err);
+        if (err.isNotEmpty()) { showError ("Load kit", err); return -1; }
+        e.selectedBank = bank;
+        Nav::setStatus ("Kit " + kit.getFileNameWithoutExtension() + " loaded into " + cr::bankName (bank));
+        ViewBase::broadcast();
+        return cr::numPads;
+    }
+    const auto files = kitSamplesIn (kit);
+    if (files.isEmpty()) { showError ("Load kit", kit.getFileName() + " has no audio files."); return -1; }
+    e.checkpoint();
+    const bool wasEmpty = ! e.session().banks[(size_t) bank].created;
+    e.createBank (bank);
+    int pad = juce::jlimit (0, cr::numPads - 1, startPad), loaded = 0;
+    for (auto& f : files)
+    {
+        if (pad >= cr::numPads) break;
+        if (e.loadSampleToPad (f, bank, pad, Engine::LoadMethod::replace)) { ++pad; ++loaded; }
+    }
+    if (wasEmpty || startPad == 0)
+    {
+        const juce::ScopedLock sl (e.getLock());
+        auto& bk = e.session().banks[(size_t) bank];
+        bk.name = kit.getFileName();
+        bk.strip.name = bk.name;
+    }
+    e.selectedBank = bank;
+    e.selectedPad = juce::jlimit (0, cr::numPads - 1, startPad);
+    Nav::setStatus ("Kit " + kit.getFileName() + ": " + juce::String (loaded) + " samples on pads " + juce::String (startPad + 1) + "-" + juce::String (startPad + loaded));
+    ViewBase::broadcast();
+    return loaded;
+}
+
 void showBanksMenu (juce::Component* target)
 {
     auto& e = Engine::get();
@@ -1597,7 +1670,8 @@ void showBanksMenu (juce::Component* target)
     m.addSeparator();
     const int freeBank = e.firstFreeBank();
     m.addItem (1, "New bank", freeBank >= 0);
-    m.addItem (2, "Duplicate bank (pads, samples, settings, patterns)", freeBank >= 0 && s.banks[(size_t) cur].created);
+    m.addItem (2, "Duplicate bank (sounds: pads, samples, settings)", freeBank >= 0 && s.banks[(size_t) cur].created);
+    m.addItem (9, "Duplicate bank with performance (+ patterns, song clips, scenes)", freeBank >= 0 && s.banks[(size_t) cur].created);
     m.addSeparator();
     m.addItem (3, "Copy bank", s.banks[(size_t) cur].created);
     m.addItem (4, "Paste over " + s.banks[(size_t) cur].name, e.hasBankClipboard());
@@ -1616,7 +1690,11 @@ void showBanksMenu (juce::Component* target)
         auto go = [&en] (int bank) { en.createBank (bank); en.selectedBank = bank; en.selectedPad = 0; };
         if (r >= 1000) go (r - 1000);
         else if (r == 1) { const int f = en.firstFreeBank(); if (f >= 0) { en.checkpoint(); go (f); } }
-        else if (r == 2) { const int f = en.duplicateBank (b, err); if (f >= 0) { go (f); Nav::setStatus ("Duplicated to " + cr::bankLetter (f)); } }
+        else if (r == 2 || r == 9)
+        {
+            const int f = en.duplicateBank (b, err, r == 9);
+            if (f >= 0) { go (f); Nav::setStatus ((r == 9 ? "Duplicated with performance to " : "Duplicated sounds to ") + cr::bankLetter (f)); }
+        }
         else if (r == 3) { if (en.copyBank (b, err)) Nav::setStatus ("Copied " + ss.banks[(size_t) b].name); }
         else if (r == 4) en.pasteBank (b, err);
         else if (r == 5) { const int f = en.firstFreeBank(); if (f >= 0 && en.pasteBank (f, err)) go (f); }

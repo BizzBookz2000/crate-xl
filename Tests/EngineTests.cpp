@@ -872,6 +872,33 @@ int main (int argc, char** argv)
             check (nb.patterns.size() == e.session().banks[0].patterns.size(), "the duplicate has the patterns");
             e.deleteBank (f);
         }
+        // with performance: song clips and scene slots follow; sounds only: a clean pattern
+        {
+            const juce::ScopedLock sl (e.getLock());
+            e.session().song = { { 0, 0, 0, cr::barTicks() }, { 0, 0, cr::barTicks() * 2, cr::barTicks() } };
+            if (e.session().scenes.empty()) { cr::Scene sc; sc.name = "Scene 1"; e.session().scenes.push_back (sc); }
+            e.session().scenes[0].slots[0] = 0;
+            if (e.session().banks[0].patterns[0].notes.empty()) e.session().banks[0].patterns[0].notes.push_back ({ 0, -1, 0, 96, 1.0f });
+        }
+        const int fp = e.duplicateBank (0, err, true);
+        if (fp > 0)
+        {
+            int clips = 0; for (auto& c : e.session().song) if (c.bank == fp) ++clips;
+            check (clips == 2 && e.session().scenes[0].slots[(size_t) fp] == 0 && ! e.session().banks[(size_t) fp].patterns[0].notes.empty(),
+                   "duplicate with performance copies the song clips, scene slot and patterns");
+            e.deleteBank (fp);
+        }
+        const int fs = e.duplicateBank (0, err, false);
+        if (fs > 0)
+        {
+            const auto& nb = e.session().banks[(size_t) fs];
+            int clips = 0; for (auto& c : e.session().song) if (c.bank == fs) ++clips;
+            int n = 0; for (auto& p : nb.pads) if (p.hasSound()) ++n;
+            check (n == padsWithSound && nb.patterns.size() == 1 && nb.patterns[0].notes.empty() && clips == 0,
+                   "duplicate (sounds only) copies pads and samples with one empty pattern");
+            e.deleteBank (fs);
+        }
+        { const juce::ScopedLock sl (e.getLock()); e.session().song.clear(); }
         // pattern copy into another bank
         e.copyPattern (0, 0);
         e.createBank (5);

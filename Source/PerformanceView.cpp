@@ -189,7 +189,7 @@ public:
     // desktop file drops
     bool isInterestedInFileDrag (const juce::StringArray& files) override
     {
-        for (auto& f : files) if (isAudioFile (juce::File (f))) return keyNote < 0;
+        for (auto& f : files) if (isAudioFile (juce::File (f)) || isKitSource (juce::File (f))) return keyNote < 0;
         return false;
     }
     void fileDragEnter (const juce::StringArray&, int, int) override { dragOver = true; repaint(); }
@@ -199,6 +199,8 @@ public:
         dragOver = false;
         auto& e = Engine::get();
         int pad = index;
+        // a dropped folder (or bank preset) is a whole kit
+        if (files.size() == 1 && isKitSource (juce::File (files[0]))) { loadKitToPads (juce::File (files[0]), e.selectedBank, index); return; }
         const auto method = juce::ModifierKeys::currentModifiers.isShiftDown() ? Engine::LoadMethod::newLayer : Engine::LoadMethod::replace;
         for (auto& f : files)
             if (isAudioFile (juce::File (f)) && pad < cr::numPads)
@@ -211,13 +213,21 @@ public:
     }
 
     // drops from the Browser
-    bool isInterestedInDragSource (const SourceDetails& d) override { return keyNote < 0 && isFileDrag (d) && isAudioFile (fileFromDrag (d)); }
+    bool isInterestedInDragSource (const SourceDetails& d) override
+    {
+        return keyNote < 0 && ((isFileDrag (d) && isAudioFile (fileFromDrag (d))) || d.description.toString().startsWith ("kit:"));
+    }
     void itemDragEnter (const SourceDetails&) override { dragOver = true; repaint(); }
     void itemDragExit (const SourceDetails&) override { dragOver = false; repaint(); }
     void itemDropped (const SourceDetails& d) override
     {
         dragOver = false;
         auto& e = Engine::get();
+        if (d.description.toString().startsWith ("kit:"))
+        {
+            loadKitToPads (juce::File (d.description.toString().substring (4)), e.selectedBank, index);
+            return;
+        }
         e.checkpointPad (e.selectedBank, index);
         e.loadSampleToPad (fileFromDrag (d), e.selectedBank, index,
                            juce::ModifierKeys::currentModifiers.isShiftDown() ? Engine::LoadMethod::newLayer : Engine::LoadMethod::replace);
@@ -385,9 +395,24 @@ private:
 
 // ---------------------------------------------------------------------------
 // Bank tabs: group selector + A..H
-class BankTabs : public juce::Component
+class BankTabs : public juce::Component, public juce::DragAndDropTarget
 {
 public:
+    // drop a kit (folder or bank preset) from the browser onto a bank letter
+    int bankAt (int x) const
+    {
+        const int group = Engine::get().selectedBank / cr::banksPerGroup;
+        const int w = juce::jmin (64, (getWidth() - 52) / cr::banksPerGroup);
+        const int i = (x - 52) / juce::jmax (1, w);
+        return x >= 52 && juce::isPositiveAndBelow (i, cr::banksPerGroup) ? group * cr::banksPerGroup + i : -1;
+    }
+    bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("kit:"); }
+    void itemDropped (const SourceDetails& d) override
+    {
+        const int b = bankAt (d.localPosition.x);
+        if (b >= 0) loadKitToPads (juce::File (d.description.toString().substring (4)), b, 0);
+    }
+
     void paint (juce::Graphics& g) override
     {
         auto& e = Engine::get();
@@ -463,9 +488,14 @@ public:
         e.createBank (b);
         e.selectedBank = b;
         ViewBase::broadcast();
+        // press and hold opens the bank menu (Android / touch screens)
+        hold.begin (ev, [this, b] { if (onBankMenu) onBankMenu (b); });
     }
+    void mouseDrag (const juce::MouseEvent& ev) override { hold.moved (ev); }
+    void mouseUp (const juce::MouseEvent&) override { hold.end(); }
 
     std::function<void (int)> onBankMenu;
+    LongPress hold;
 };
 
 // ---------------------------------------------------------------------------
@@ -1171,7 +1201,8 @@ private:
         m.addItem (3, "MIDI setup...");
         m.addSeparator();
         m.addItem (20, "New bank", e.firstFreeBank() >= 0);
-        m.addItem (21, "Duplicate bank (pads, samples, settings, patterns)", e.firstFreeBank() >= 0);
+        m.addItem (21, "Duplicate bank (sounds: pads, samples, settings)", e.firstFreeBank() >= 0);
+        m.addItem (24, "Duplicate bank with performance (+ patterns, song clips, scenes)", e.firstFreeBank() >= 0);
         m.addItem (22, "Copy bank");
         m.addItem (23, "Paste bank over this one", e.hasBankClipboard());
         m.addSeparator();
@@ -1204,11 +1235,15 @@ private:
                 });
             }
             else if (r == 3) showBankMidiSetup (b, target);
-            else if (r >= 20 && r <= 23)
+            else if (r >= 20 && r <= 24)
             {
                 juce::String err;
                 if (r == 20) { const int f = en.firstFreeBank(); if (f >= 0) { en.checkpoint(); en.createBank (f); en.selectedBank = f; en.selectedPad = 0; } }
-                else if (r == 21) { const int f = en.duplicateBank (b, err); if (f >= 0) { en.selectedBank = f; Nav::setStatus ("Duplicated to " + cr::bankLetter (f)); } }
+                else if (r == 21 || r == 24)
+                {
+                    const int f = en.duplicateBank (b, err, r == 24);
+                    if (f >= 0) { en.selectedBank = f; Nav::setStatus ((r == 24 ? "Duplicated with performance to " : "Duplicated sounds to ") + cr::bankLetter (f)); }
+                }
                 else if (r == 22) { if (en.copyBank (b, err)) Nav::setStatus ("Copied " + bank.name); }
                 else if (r == 23) en.pasteBank (b, err);
                 if (err.isNotEmpty()) showError ("Banks", err);

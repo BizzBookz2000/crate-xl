@@ -696,6 +696,9 @@ public:
                 rubberBase.clear();
                 for (auto& c : s.song) rubberBase.push_back (c.selected);
                 for (auto& t : s.audioTracks) for (auto& c : t.clips) rubberBase.push_back (c.selected);
+                const int k0 = rows.empty() ? 0 : rows.front().key;
+                const int t0 = juce::jmax (0, snapTo (axis.toTick ((float) ev.x, lane.getX()), grid, true));
+                hold.begin (ev, [this, k0, t0] { cancelGesture(); emptyMenu (k0, t0); });
             }
             else if (ev.mods.isPopupMenu() && ev.x > headerW) emptyMenu (rows.empty() ? 0 : rows.front().key, juce::jmax (0, snapTo (axis.toTick ((float) ev.x, lane.getX()), grid, true)));
             else clearSelection();
@@ -715,7 +718,11 @@ public:
                 else s.audioTracks[(size_t) (key - 1000)].armed = ! s.audioTracks[(size_t) (key - 1000)].armed;
             }
             else if (ev.mods.isPopupMenu()) trackMenu (key);
-            else if (key < cr::numBanks) e.selectedBank = key;
+            else
+            {
+                if (key < cr::numBanks) e.selectedBank = key;
+                hold.begin (ev, [this, key] { trackMenu (key); });   // press and hold = right-click
+            }
             if (onSelectionChanged) onSelectionChanged();
             repaint();
             return;
@@ -757,6 +764,7 @@ public:
             for (auto& c : s.song) drag.startPositions.push_back ({ c.start, c.length });
             for (auto& t : s.audioTracks) for (auto& c : t.clips) drag.startPositions.push_back ({ c.start, (int) c.length });
             if (onSelectionChanged) onSelectionChanged();
+            hold.begin (ev, [this] { cancelGesture(); clipMenu(); });
         }
         else if (ev.getNumberOfClicks() >= 2)
         {
@@ -774,12 +782,15 @@ public:
             rubberBase.clear();
             for (auto& c : s.song) rubberBase.push_back (c.selected);
             for (auto& t : s.audioTracks) for (auto& c : t.clips) rubberBase.push_back (c.selected);
+            hold.begin (ev, [this, key, tick] { cancelGesture(); emptyMenu (key, tick); });
         }
         repaint();
     }
 
     void mouseDrag (const juce::MouseEvent& ev) override
     {
+        hold.moved (ev);
+        if (hold.fired) return;
         auto& e = Engine::get();
         auto& s = e.session();
         const auto lane = laneArea();
@@ -847,8 +858,22 @@ public:
         repaint();
     }
 
+    // Press and hold on touch screens opens the same menus as right-click.
+    LongPress hold;
+    void cancelGesture()
+    {
+        pendingAdd = false;
+        drag.active = false;
+        loopDrag = false;
+        rubberActive = false;
+        rubber = {};
+        repaint();
+    }
+
     void mouseUp (const juce::MouseEvent&) override
     {
+        hold.end();
+        if (hold.fired) { hold.fired = false; cancelGesture(); return; }
         if (rubberActive && pendingAdd)
         {
             auto& s = Engine::get().session();
@@ -1402,7 +1427,7 @@ public:
             for (int k = 127; k >= 0; --k) rowsList.push_back (k);
             // scroll to notes or C3
             int top = 72;
-            if (pat) for (auto& n : pat->notes) if (n.pad == sp && n.key >= 0) top = juce::jmax (top, n.key + 4);
+            if (pat) for (auto& n : pat->notes) if (n.pad == sp) top = juce::jmax (top, noteKeyOf (n) + 4);
             if (scrollY == 0) scrollY = juce::jmax (0, (127 - top) * rowH);
         }
         else
@@ -1416,16 +1441,23 @@ public:
     }
 
     juce::Rectangle<int> gridArea() const { return { headerW, rulerH, getWidth() - headerW, getHeight() - rulerH - velH }; }
-    int rowOf (const cr::Note& n) const
+    int rowOf (const cr::Note& n)
     {
-        const int k = keysView ? n.key : n.pad;
+        const int k = keysView ? noteKeyOf (n) : n.pad;
         for (int i = 0; i < (int) rowsList.size(); ++i) if (rowsList[(size_t) i] == k) return i;
         return -1;
     }
     bool noteVisible (const cr::Note& n) const
     {
-        if (keysView) return n.pad == Engine::get().selectedPad && n.key >= 0;
+        // keyless notes (recorded by tapping the pad) are shown at the pad's own note, so
+        // they can be seen, selected and deleted instead of playing invisibly
+        if (keysView) return n.pad == Engine::get().selectedPad;
         return true;
+    }
+    int noteKeyOf (const cr::Note& n)
+    {
+        if (n.key >= 0) return n.key;
+        return juce::jlimit (0, 127, bank().pads[(size_t) juce::jlimit (0, cr::numPads - 1, n.pad)].padNote);
     }
 
     void paint (juce::Graphics& g) override
@@ -1597,9 +1629,9 @@ public:
             anchorRow = ri;
             if (! edge)
             {
-                if (keysView) e.padDown (e.selectedBank, e.selectedPad, n.velocity, n.key);
+                if (keysView) e.padDown (e.selectedBank, e.selectedPad, n.velocity, noteKeyOf (n));
                 else e.padDown (e.selectedBank, n.pad, n.velocity);
-                auditionKey = keysView ? n.key : -1;
+                auditionKey = keysView ? noteKeyOf (n) : -1;
                 auditionPad = keysView ? -1 : n.pad;
             }
         }

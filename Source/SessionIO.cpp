@@ -1042,13 +1042,47 @@ bool Engine::pasteBank (int b, juce::String& error)
     return true;
 }
 
-int Engine::duplicateBank (int b, juce::String& error)
+int Engine::duplicateBank (int b, juce::String& error, bool withPerformance)
 {
     const int f = firstFreeBank();
     if (f < 0) { error = "All 128 banks are in use."; return -1; }
     if (! copyBank (b, error) || ! pasteBank (f, error)) return -1;
+    const juce::ScopedLock sl (lock);
     auto& nb = sess.banks[(size_t) f];
     nb.colour = sess.banks[(size_t) b].colour;
+    nb.source = cr::TrackSource::song;
+    nb.queued = {};
+    if (! withPerformance)
+    {
+        // sounds only: a clean pattern to start from
+        nb.patterns.assign (1, cr::Pattern());
+        nb.patterns[0].name = "Pattern 1";
+        nb.patterns[0].length = cr::barTicks();
+        nb.workingPattern = nb.playingPattern = 0;
+        return f;
+    }
+    // the performance: song clips, scene slots and song automation follow the copy
+    std::vector<cr::SongClip> added;
+    for (auto& c : sess.song)
+        if (c.bank == b) { auto copy = c; copy.bank = f; copy.selected = false; added.push_back (copy); }
+    for (auto& c : added) sess.song.push_back (c);
+    for (auto& sc : sess.scenes) sc.slots[(size_t) f] = sc.slots[(size_t) b];
+    const juce::String fromBank = "bank/" + juce::String (b) + "/", toBank = "bank/" + juce::String (f) + "/";
+    const juce::String fromPad = "pad/" + juce::String (b) + "/", toPad = "pad/" + juce::String (f) + "/";
+    std::vector<cr::AutomationLane> lanes;
+    for (auto& l : sess.songAutomation)
+    {
+        juce::String to;
+        if (l.param.startsWith (fromBank)) to = toBank + l.param.substring (fromBank.length());
+        else if (l.param.startsWith (fromPad)) to = toPad + l.param.substring (fromPad.length());
+        else continue;
+        auto copy = l;
+        copy.param = to;
+        copy.address = cr::ParamAddress::parse (to);
+        copy.suspended = false;
+        lanes.push_back (copy);
+    }
+    for (auto& l : lanes) sess.songAutomation.push_back (l);
     return f;
 }
 

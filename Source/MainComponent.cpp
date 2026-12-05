@@ -461,7 +461,8 @@ MainComponent::MainComponent()
     instance = this;
     auto& e = Engine::get();
     loadAppSettings();
-    loadStarterKit();
+    // start on a blank session; the demo is in the menu (Load demo session)
+    ensureStarterKitFiles();
 
     trackHelper = std::make_unique<TrackHelper>();
     display = std::make_unique<TransportDisplay>();
@@ -926,6 +927,7 @@ void MainComponent::showFileMenu()
     m.addItem (4, "Save session as...");
     m.addItem (5, "Save session with all samples copied...");
     m.addItem (6, "Restore auto-saved session");
+    m.addItem (7, "Load demo session (starter kit + groove)");
     m.addSectionHeader ("Banks");
     m.addItem (10, "Load bank preset into " + e.session().banks[(size_t) e.selectedBank.load()].name + "...");
     m.addItem (11, "Save " + e.session().banks[(size_t) e.selectedBank.load()].name + " as bank preset...");
@@ -950,6 +952,19 @@ void MainComponent::showFileMenu()
         switch (r)
         {
             case 1: newSession(); break;
+            case 7:
+                juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                                  .withTitle ("Load demo session").withMessage ("Replace the current session with the demo (starter kit, keys and a groove)? Unsaved changes are kept in the auto-save.")
+                                                  .withButton ("Load demo").withButton ("Cancel"),
+                                              [this] (int res)
+                                              {
+                                                  if (res != 1) return;
+                                                  autosave();
+                                                  Engine::get().newSession();
+                                                  loadStarterKit();
+                                                  ViewBase::broadcast();
+                                              });
+                break;
             case 2: openSession(); break;
             case 3: saveSession (false); break;
             case 4: saveSession (true); break;

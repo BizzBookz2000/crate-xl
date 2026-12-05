@@ -24,6 +24,7 @@ public:
         search.onTextChange = [this] { startTimer (250); };
         addAndMakeVisible (search);
         list.setModel (this);
+        list.addMouseListener (this, true);   // press and hold a row = its menu (touch screens)
         list.setRowHeight (30);
         list.setColour (juce::ListBox::backgroundColourId, Pal::panel);
         addAndMakeVisible (list);
@@ -143,6 +144,18 @@ private:
             drawCaps (g, f.getFileExtension().substring (1), juce::Rectangle<int> (w - 56, 0, 48, h), juce::Justification::centredRight, Pal::textFaint, 9.0f);
     }
 
+    LongPress hold;
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (e.eventComponent == this || e.mods.isPopupMenu()) return;
+        const int row = list.getRowContainingPosition (e.getEventRelativeTo (&list).x, e.getEventRelativeTo (&list).y);
+        if (! juce::isPositiveAndBelow (row, entries.size())) return;
+        const auto f = entries[row];
+        hold.begin (e, [this, f] { itemMenu (f); });
+    }
+    void mouseDrag (const juce::MouseEvent& e) override { hold.moved (e); }
+    void mouseUp (const juce::MouseEvent&) override { hold.end(); }
+
     void listBoxItemClicked (int row, const juce::MouseEvent& e) override
     {
         if (! juce::isPositiveAndBelow (row, entries.size())) return;
@@ -158,7 +171,8 @@ private:
     {
         if (rows.size() == 0) return {};
         const auto& f = entries[rows[0]];
-        if (f.isDirectory()) return {};
+        // a folder (kit) or a bank preset drags as a whole kit
+        if (f.isDirectory() || f.hasFileExtension ("crbank")) return isKitSource (f) ? juce::var ("kit:" + f.getFullPathName()) : juce::var();
         return "file:" + f.getFullPathName();
     }
 
@@ -197,6 +211,14 @@ private:
             m.addItem (4, "Load into an audio track");
             m.addItem (5, "Preview");
         }
+        if (isKitSource (f))
+        {
+            const int b = e.selectedBank;
+            m.addItem (10, "Load kit onto " + cr::bankName (b) + " (from pad 1)");
+            m.addItem (11, "Load kit onto " + cr::bankName (b) + " (from the selected pad)");
+            m.addItem (12, "Load kit into a new bank", e.firstFreeBank() >= 0);
+            m.addSeparator();
+        }
         m.addItem (6, "Show in file manager");
         m.addItem (7, "Add this folder to favourites");
         m.showMenuAsync (juce::PopupMenu::Options(), [this, f] (int r)
@@ -208,6 +230,9 @@ private:
             else if (r == 5) en.preview (f);
             else if (r == 6) f.revealToUser();
             else if (r == 7) { browserFavourites().addIfNotAlreadyThere ((f.isDirectory() ? f : f.getParentDirectory()).getFullPathName()); saveAppSettings(); }
+            else if (r == 10) loadKitToPads (f, en.selectedBank, 0);
+            else if (r == 11) loadKitToPads (f, en.selectedBank, en.selectedPad);
+            else if (r == 12) { const int nb = en.firstFreeBank(); if (nb >= 0) loadKitToPads (f, nb, 0); }
             ViewBase::broadcast();
         });
         juce::ignoreUnused (e);
