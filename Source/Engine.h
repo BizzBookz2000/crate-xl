@@ -467,7 +467,10 @@ private:
     void prepare (double sr, int blockSize);
     void renderBlock (const float* const* in, int numIn, float* const* out, int numOut, int numSamples);
     void renderChunk (const float* const* in, int numIn, float* const* out, int numOut, int numSamples);
-    void handleLiveEvent (const LiveEvent& e, int offset, double tickAtOffset);
+    // synthetic = note-repeat hit being recorded: it's already sounding and must not
+    // change the held-pad state (that would stop the repeat after one hit)
+    void handleLiveEvent (const LiveEvent& e, int offset, double tickAtOffset, bool synthetic = false);
+    void takeOverBankForRecording (int bank, double tick);
     void routeMidiInput (int n);
     void routeMidiMessage (const juce::MidiMessage& m, const juce::String& device, int offset);
     void deliverToPad (int bank, int pad, int key, float vel, bool on, int offset);
@@ -617,6 +620,19 @@ private:
     std::array<juce::File, cr::maxAudioTracks> trackRecordFiles;
     std::array<juce::int64, cr::maxAudioTracks> trackRecordedFrames {};
     double audioRecordStartTick = 0.0;
+    // loop recording: where the transport wrapped, in recorded frames, and the tick it resumed at
+    struct AudioWrap { juce::int64 frame = 0; double tick = 0.0; };
+    std::vector<AudioWrap> audioWraps;          // reserved up front (audio thread never allocates)
+    juce::int64 audioFramesWritten = 0;
+    double audioLastTick = -1.0;
+    int audioRecordLatency = 0;                 // frames the input arrives late (hardware in + out)
+    double recordOriginTick = 0.0;              // where recording really started (after pre-roll)
+public:
+    // Place an audio clip on a track, trimming or splitting whatever it overlaps (a new take
+    // replaces the old one instead of playing on top of it). Clip length in ticks at the current tempo.
+    void placeAudioClip (int track, const cr::AudioClip& clip);
+    double audioClipTicks (const cr::AudioClip& clip) const;
+private:
     bool audioRecordingActive = false;
     std::array<float, cr::maxAudioTracks> gateEnv {};
 

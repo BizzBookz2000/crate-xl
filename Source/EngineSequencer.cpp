@@ -94,7 +94,7 @@ void Engine::collectRange (double from, double to, double)
             else
             {
                 // Loop off: one pass. While recording into it, the pattern grows instead of repeating.
-                if (recording && b == selectedBank && bank.recordArm && bank.playingPattern == bank.workingPattern)
+                if (recording && ! inPreRoll.load() && bank.recordArm && bank.playingPattern == bank.workingPattern)
                     growPatternTo (pat, to - origin);
                 collectPatternNotes (b, pat, origin, from, to, origin, origin + pat.lengthTicks(), 0);
             }
@@ -155,32 +155,48 @@ void Engine::collectPatternNotes (int b, cr::Pattern& pattern, double origin, do
 // ============================================================================
 // Live events: pads, MIDI -> voices, recording into patterns
 // ============================================================================
-void Engine::handleLiveEvent (const LiveEvent& le, int offset, double tick)
+void Engine::takeOverBankForRecording (int b, double tick)
+{
+    // A record-armed bank that's played while recording starts looping its working pattern,
+    // lined up on the pattern grid from where recording started. Banks you don't play keep
+    // following the song.
+    auto& bank = sess.banks[(size_t) b];
+    if (! juce::isPositiveAndBelow (bank.workingPattern, (int) bank.patterns.size())) return;
+    const double L = juce::jmax (1.0, (double) bank.patterns[(size_t) bank.workingPattern].lengthTicks());
+    const double origin = recordOriginTick + std::floor (juce::jmax (0.0, tick - recordOriginTick) / L) * L;
+    bank.source = cr::TrackSource::pattern;
+    bank.playingPattern = bank.workingPattern;
+    bank.queued = {};
+    patternOrigin[(size_t) b] = origin;
+}
+
+void Engine::handleLiveEvent (const LiveEvent& le, int offset, double tick, bool synthetic)
 {
     const int b = le.bank, p = le.pad;
     auto& bank = sess.banks[(size_t) b];
     if (! bank.created) return;
 
-    const bool repeating = repeatSlot.load() >= 0;
-    if (le.on)
+    if (! synthetic)
     {
-        heldVelocity[b][p] = repeating ? le.velocity : 0.0f;
-        heldKey[b][p] = le.key;
-    }
-    else if (heldKey[b][p] == le.key || le.key < 0)
-    {
-        heldVelocity[b][p] = 0.0f;
-        heldKey[b][p] = -1;
-    }
-
-    if (! (repeating && ! le.on && false))
-    {
+        const bool repeating = repeatSlot.load() >= 0;
+        if (le.on)
+        {
+            heldVelocity[b][p] = repeating ? le.velocity : 0.0f;
+            heldKey[b][p] = le.key;
+        }
+        else if (heldKey[b][p] == le.key || le.key < 0)
+        {
+            heldVelocity[b][p] = 0.0f;
+            heldKey[b][p] = -1;
+        }
         Event e; e.offset = offset; e.bank = b; e.pad = p; e.key = le.key; e.velocity = le.velocity; e.on = le.on;
         addEvent (e);
     }
 
     // record
     if (! recording || ! playing || inPreRoll.load() || ! bank.recordArm) return;
+    if (le.on && (bank.source != cr::TrackSource::pattern || bank.playingPattern != bank.workingPattern))
+        takeOverBankForRecording (b, tick);
     if (bank.source != cr::TrackSource::pattern || bank.playingPattern != bank.workingPattern) return;
     if (! juce::isPositiveAndBelow (bank.workingPattern, (int) bank.patterns.size())) return;
     auto& pat = bank.patterns[(size_t) bank.workingPattern];

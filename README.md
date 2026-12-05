@@ -102,6 +102,15 @@ You can also pass `-DCRATE_PRODUCT_NAME="My Name"` when configuring. The build s
 - **Scenes**: a pattern grid per track; launches quantised to 1 beat, or 1/2/4/8 bars. Capture, duplicate, rename, reorder, and paste a scene to the end of the song.
 - **Loop button**: with Loop on, playback repeats between the loop markers, and a pattern playing on its own repeats. With Loop off, nothing repeats. A pattern plays once, and recording keeps running forward, so the pattern grows a bar at a time as you play past its end.
 - **Recording puts the pattern in place**: as soon as you record, what you've recorded appears (and grows while you record) on the bank's song track, at the spot where you recorded it and as long as it played (in whole loops). It also goes into the scene grid (the last scene you launched, or the next free one). The pattern chip at the bottom still works for dragging copies anywhere. Turning Record off while playing keeps the loop going, so you can keep overdubbing.
+- **Recording several things at once**:
+  - Any record-armed bank records when you play it, not just the selected one. A bank joins in at the start of the loop pass you play it in, and banks you don't play keep following the song.
+  - Pads record while audio tracks are armed, so you can record audio and MIDI together.
+  - Note repeat records every hit.
+- **Audio track recording**:
+  - Recording opens the hardware inputs the armed tracks use.
+  - Takes are shifted by the audio interface's input + output latency, so they line up with what you heard.
+  - A new take replaces whatever it overlaps (the old clip is trimmed or split), instead of playing on top of it.
+  - With Loop on, each pass becomes its own take. The newest pass plays where it was recorded, and nothing runs past the loop end.
 - **Selecting clips**:
   - Drag a box over empty space (or below the tracks) to select several clips at once.
   - Shift/Cmd-click adds a clip to the selection or takes it out.

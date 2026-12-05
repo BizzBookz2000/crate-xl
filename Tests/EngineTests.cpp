@@ -273,6 +273,122 @@ int main (int argc, char** argv)
         e.session().preRollBars = 1;
     }
 
+    std::cout << "Recording fixes (ENG-01..05)" << std::endl;
+    {
+        auto& s = e.session();
+        s.preRollBars = 0;
+        s.quantize = 0;
+        const double bar = cr::barTicks();
+        auto noOverlaps = [&] (const cr::AudioTrack& tr)
+        {
+            for (size_t i = 0; i < tr.clips.size(); ++i)
+                for (size_t j = i + 1; j < tr.clips.size(); ++j)
+                {
+                    const double a0 = tr.clips[i].start, a1 = a0 + e.audioClipTicks (tr.clips[i]);
+                    const double b0 = tr.clips[j].start, b1 = b0 + e.audioClipTicks (tr.clips[j]);
+                    if (a0 < b1 - 2.0 && b0 < a1 - 2.0) return false;
+                }
+            return true;
+        };
+
+        // ENG-01: loop recording on an audio track wraps into takes; the last pass wins
+        const int t = e.createAudioTrack();
+        check (t >= 0, "audio track created");
+        if (t >= 0)
+        {
+            {
+                const juce::ScopedLock sl (e.getLock());
+                auto& tr = s.audioTracks[(size_t) t];
+                tr.inputSource = 1;   // record the main output (no hardware needed)
+                tr.armed = true;
+                tr.clips.clear();
+                s.loopOn = true; s.loopStart = 0; s.loopEnd = (int) bar;
+            }
+            e.setPosition (0);
+            e.setRecording (true);
+            const double barSecs = bar / (s.bpm * cr::ppq / 60.0);
+            render (e, barSecs * 1.5);
+            e.stop();
+            const auto& tr = s.audioTracks[(size_t) t];
+            double maxEnd = 0, covered = 0;
+            for (auto& c : tr.clips) { maxEnd = juce::jmax (maxEnd, c.start + e.audioClipTicks (c)); covered += e.audioClipTicks (c); }
+            check (tr.clips.size() == 2, "loop recording: 1.5 passes give the last pass + the rest of the first (" + juce::String ((int) tr.clips.size()) + " clips)");
+            check (maxEnd <= bar + 2.0, "loop recording: no clip runs past the loop end (" + juce::String (maxEnd / bar, 3) + " bars)");
+            check (std::abs (covered - bar) < 4.0 && noOverlaps (tr), "loop recording: the takes tile the loop exactly, no overlap");
+            bool lastPassFirst = false;
+            for (auto& c : tr.clips) if (c.start == 0 && c.offset > 0) lastPassFirst = true;
+            check (lastPassFirst, "loop recording: the newest pass plays at the loop start");
+
+            // recording over an existing take replaces it instead of playing both
+            { const juce::ScopedLock sl (e.getLock()); s.loopOn = false; }
+            e.setPosition ((int) (bar * 0.25));
+            e.setRecording (true);
+            render (e, barSecs * 0.25);
+            e.stop();
+            check (noOverlaps (s.audioTracks[(size_t) t]), "a new take trims the old one where they overlap");
+            { const juce::ScopedLock sl (e.getLock()); s.audioTracks[(size_t) t].armed = false; s.audioTracks[(size_t) t].clips.clear(); }
+        }
+
+        // ENG-03: a bank other than the selected one records when you play it
+        e.createBank (3);
+        e.loadSampleToPad (sine, 3, 0);
+        const int otherPat = s.banks[3].workingPattern;
+        { const juce::ScopedLock sl (e.getLock()); s.banks[3].patterns[(size_t) otherPat].notes.clear(); s.song.clear(); }
+        e.selectedBank = 0;
+        e.setPosition (0);
+        e.setRecording (true);
+        render (e, 0.3);
+        e.padDown (3, 0, 0.8f);
+        render (e, 0.1);
+        e.padUp (3, 0);
+        render (e, 0.3);
+        e.stop();
+        check (s.banks[3].patterns[(size_t) otherPat].notes.size() == 1, "a non-selected armed bank records what you play on it");
+
+        // ENG-03: MIDI records while an audio track is armed too
+        if (t >= 0)
+        {
+            { const juce::ScopedLock sl (e.getLock()); s.audioTracks[(size_t) t].armed = true; s.banks[3].patterns[(size_t) otherPat].notes.clear(); }
+            e.selectedBank = 3;
+            e.setPosition (0);
+            e.setRecording (true);
+            render (e, 0.2);
+            e.padDown (3, 0, 0.8f);
+            render (e, 0.1);
+            e.padUp (3, 0);
+            render (e, 0.2);
+            e.stop();
+            check (s.banks[3].patterns[(size_t) otherPat].notes.size() == 1 && ! s.audioTracks[(size_t) t].clips.empty(),
+                   "pads and an armed audio track record at the same time");
+            { const juce::ScopedLock sl (e.getLock()); s.audioTracks[(size_t) t].armed = false; s.audioTracks[(size_t) t].clips.clear(); }
+        }
+
+        // ENG-04: note repeat keeps going while recording, one sound per hit
+        { const juce::ScopedLock sl (e.getLock()); s.banks[3].patterns[(size_t) otherPat].notes.clear(); }
+        e.repeatSlot = 3;   // 1/16
+        e.setPosition (0);
+        e.setRecording (true);
+        render (e, 0.05);
+        e.padDown (3, 0, 0.8f);
+        render (e, 1.0);   // two beats at 120 bpm = 8 sixteenths
+        e.padUp (3, 0);
+        render (e, 0.1);
+        e.stop();
+        e.repeatSlot = -1;
+        const auto n16 = s.banks[3].patterns[(size_t) otherPat].notes.size();
+        check (n16 >= 6, "note repeat records every hit while recording (" + juce::String ((int) n16) + " notes in ~2 beats)");
+
+        // ENG-05: launching a pattern updates right away and doesn't need a dead flag
+        e.launchPattern (3, otherPat);
+        check (s.banks[3].source == cr::TrackSource::pattern && s.banks[3].playingPattern == otherPat, "launchPattern while stopped sets the pattern");
+        e.deleteBank (3);
+        if (t >= 0) e.deleteAudioTrack (t);
+        e.selectedBank = 0;
+        s.preRollBars = 1;
+        e.setPosition (0);
+        render (e, 1.5);   // let anything still ringing die away
+    }
+
     std::cout << "Mixer, automation, macros" << std::endl;
     {
         {

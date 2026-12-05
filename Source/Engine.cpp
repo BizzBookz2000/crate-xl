@@ -510,6 +510,12 @@ void Engine::setRecording (bool shouldRecord)
 {
     if (shouldRecord)
     {
+        // armed tracks recording from hardware: make sure their inputs are open on the device
+        // (a loaded session or arming from the song view doesn't open them)
+        if (! recording)
+            for (auto& t : sess.audioTracks)
+                if (t.created && t.armed && t.inputSource == 0)
+                    requireInputChannels (t.inputMono ? t.inputPair : t.inputPair * 2, t.inputMono ? 1 : 2);
         checkpoint();
         bool startTransport = false;
         {
@@ -518,6 +524,7 @@ void Engine::setRecording (bool shouldRecord)
             createBank (b);
             auto& bank = sess.banks[(size_t) b];
             recordStartTick = position;
+            recordOriginTick = position;
             recordedInto.fill (false);
             // the working track takes over: it loops its working pattern while recording,
             // unless audio tracks are armed (they record along the song)
@@ -547,6 +554,14 @@ void Engine::setRecording (bool shouldRecord)
             if (anyAudioArmed)
             {
                 audioRecordStartTick = position;
+                audioWraps.clear();
+                audioWraps.reserve (4096);
+                audioFramesWritten = 0;
+                audioLastTick = -1.0;
+                // hardware inputs arrive late by the device's input + output latency
+                audioRecordLatency = 0;
+                if (auto* dev = deviceManager.getCurrentAudioDevice())
+                    audioRecordLatency = juce::jmax (0, dev->getInputLatencyInSamples() + dev->getOutputLatencyInSamples());
                 audioRecordingActive = true;
                 for (int t = 0; t < cr::maxAudioTracks; ++t)
                 {
@@ -725,7 +740,6 @@ void Engine::playSong (int bank)
 void Engine::launchPattern (int bank, int pattern)
 {
     if (! juce::isPositiveAndBelow (bank, cr::numBanks)) return;
-    bool start = false;
     {
         const juce::ScopedLock sl (lock);
         auto& b = sess.banks[(size_t) bank];
@@ -745,7 +759,7 @@ void Engine::launchPattern (int bank, int pattern)
             patternOrigin[(size_t) bank] = position;
         }
     }
-    juce::ignoreUnused (start);
+    sendChangeMessage();   // pattern chips / track source update right away
 }
 
 void Engine::stopTrack (int bank)
@@ -1256,7 +1270,12 @@ void Engine::renderChunk (const float* const* in, int numIn, float* const* out, 
                         addEvent (on);
                         Event offE = on; offE.on = false; offE.offset = juce::jmin (n - 1, off + juce::jmax (1, (int) (step * 0.5 / curTps)));
                         if (offE.offset > off) addEvent (offE);
-                        if (recording && playing && ! counting) handleLiveEvent ({ b, p, heldKey[b][p], v, true }, off, t), handleLiveEvent ({ b, p, heldKey[b][p], 0.0f, false }, off, t + step * 0.5);
+                        if (recording && playing && ! counting)
+                        {
+                            const int key = heldKey[b][p];
+                            handleLiveEvent ({ b, p, key, v, true }, off, t, true);
+                            handleLiveEvent ({ b, p, key, 0.0f, false }, off, t + step * 0.5, true);
+                        }
                     }
                 }
             }
@@ -1486,6 +1505,8 @@ void Engine::renderChunk (const float* const* in, int numIn, float* const* out, 
             {
                 preRollLeft = 0.0;
                 inPreRoll = false;
+                audioRecordStartTick = position;
+                recordOriginTick = position;
                 for (int b = 0; b < cr::numBanks; ++b)
                     if (sess.banks[(size_t) b].source == cr::TrackSource::pattern) patternOrigin[(size_t) b] = position;
             }
@@ -1653,6 +1674,7 @@ void Engine::renderAudioTracks (const float* const* in, int numIn, int n)
     for (auto& b : sess.banks) if (b.created && b.strip.solo) anySolo = true;
     for (auto& t : sess.audioTracks) if (t.created && t.strip.solo) anySolo = true;
     const bool rolling = playing && ! inPreRoll.load();
+    bool wroteAudioThisBlock = false;
 
     for (int t = 0; t < cr::maxAudioTracks; ++t)
     {
@@ -1705,6 +1727,7 @@ void Engine::renderAudioTracks (const float* const* in, int numIn, int n)
             const float* ptrs[2] = { scratchBuffer.getReadPointer (0), scratchBuffer.getReadPointer (1) };
             trackWriters[(size_t) t]->write (ptrs, n);
             trackRecordedFrames[(size_t) t] += n;
+            wroteAudioThisBlock = true;
         }
         if (tr.monitor || (tr.armed && ! playing))
             for (int c = 0; c < 2; ++c) buf.addFrom (c, 0, scratchBuffer, c, 0, n);
@@ -1728,8 +1751,9 @@ void Engine::renderAudioTracks (const float* const* in, int numIn, int n)
                     const float g = dbToGain (clip.gainDb);
 
                     // source frames needed for this segment
-                    const int iFirst = juce::jmax (0, (int) std::ceil (clipStartFrame - segStartFrame));
-                    const int iLast = juce::jmin (sg.count, (int) std::ceil (clipEndFrame - segStartFrame));
+                    // small tolerance: tick drift at a loop wrap must not drop the clip's first frame
+                    const int iFirst = juce::jmax (0, (int) std::ceil (clipStartFrame - segStartFrame - 1.0e-3));
+                    const int iLast = juce::jmin (sg.count, (int) std::ceil (clipEndFrame - segStartFrame - 1.0e-3));
                     if (iLast <= iFirst) continue;
                     const float* srcL = nullptr;
                     const float* srcR = nullptr;
@@ -1759,7 +1783,7 @@ void Engine::renderAudioTracks (const float* const* in, int numIn, int n)
                     for (int i = iFirst; i < iLast; ++i)
                     {
                         const double srcPos = clip.offset + (segStartFrame + i - clipStartFrame) * ratio;
-                        const juce::int64 i0 = (juce::int64) srcPos - base;
+                        const juce::int64 i0 = (juce::int64) std::floor (srcPos) - base;
                         if (i0 < 0 || i0 + 1 >= avail) continue;
                         const float frac = (float) (srcPos - std::floor (srcPos));
                         outL[i] += (srcL[i0] + frac * (srcL[i0 + 1] - srcL[i0])) * g;
@@ -1774,16 +1798,36 @@ void Engine::renderAudioTracks (const float* const* in, int numIn, int n)
         const bool audible = ! tr.strip.mute && (! anySolo || tr.strip.solo) && (exportSoloKey < 0 || exportSoloKey == 1000 + t);
         mixStripTo (tr.strip, buf, n, audible, 1000 + t, masterBuffer);
     }
+    // loop recording: remember where the transport wrapped inside this block
+    if (wroteAudioThisBlock)
+    {
+        // a jump backwards in time is a wrap, inside this block or since the last one
+        double expected = audioLastTick;
+        for (int sIdx = 0; sIdx < numSegs; ++sIdx)
+        {
+            const auto& sg = segs[(size_t) sIdx];
+            if (expected >= 0.0 && sg.tick < expected - 0.5 && audioWraps.size() < audioWraps.capacity())
+                audioWraps.push_back ({ audioFramesWritten + sg.offset, sg.tick });
+            expected = sg.tick + sg.count * curTps;
+        }
+        audioLastTick = expected;
+        audioFramesWritten += n;
+    }
+
 }
 
 void Engine::finishAudioRecording()
 {
     std::array<std::pair<juce::File, juce::int64>, cr::maxAudioTracks> done {};
     double startTick = 0.0;
+    std::vector<AudioWrap> wraps;
+    int latency = 0;
     {
         const juce::ScopedLock sl (lock);
         audioRecordingActive = false;
         startTick = audioRecordStartTick;
+        wraps = audioWraps;
+        latency = audioRecordLatency;
         for (int t = 0; t < cr::maxAudioTracks; ++t)
         {
             if (trackWriters[(size_t) t])
@@ -1798,15 +1842,70 @@ void Engine::finishAudioRecording()
         if (done[(size_t) t].second <= 0) continue;
         auto s = loadSample (done[(size_t) t].first);
         if (! s) continue;
-        const juce::ScopedLock sl (lock);
-        cr::AudioClip clip;
-        clip.sample = s;
-        clip.start = (int) startTick;
-        clip.offset = 0;
-        clip.length = s->numFrames;
-        sess.audioTracks[(size_t) t].clips.push_back (clip);
+        // hardware input is late by the device latency; internal sources aren't
+        const int lat = sess.audioTracks[(size_t) t].inputSource == 0 ? latency : 0;
+        const double ratio = s->sampleRate / sampleRate;   // file frames per engine frame (1 normally)
+        const juce::int64 total = s->numFrames;
+        // one clip per loop pass; later passes replace earlier ones where they overlap
+        juce::int64 passStart = 0;
+        double passTick = startTick;
+        for (size_t w = 0; w <= wraps.size(); ++w)
+        {
+            const juce::int64 passEnd = w < wraps.size() ? wraps[w].frame : total;
+            const juce::int64 from = (juce::int64) std::llround ((double) (passStart + lat) * ratio);
+            const juce::int64 to = juce::jmin (total, (juce::int64) std::llround ((double) (passEnd + lat) * ratio));
+            if (to - from > (juce::int64) (s->sampleRate * 0.05))   // skip slivers under 50 ms
+            {
+                cr::AudioClip clip;
+                clip.sample = s;
+                clip.start = (int) std::round (passTick);
+                clip.offset = from;
+                clip.length = to - from;
+                placeAudioClip (t, clip);
+            }
+            if (w < wraps.size()) { passStart = wraps[w].frame; passTick = wraps[w].tick; }
+        }
     }
     sendChangeMessage();
+}
+
+double Engine::audioClipTicks (const cr::AudioClip& clip) const
+{
+    if (! clip.sample || clip.sample->sampleRate <= 0) return 0.0;
+    const double seconds = (double) clip.length / clip.sample->sampleRate;
+    return seconds * sess.bpm * cr::ppq / 60.0;
+}
+
+void Engine::placeAudioClip (int t, const cr::AudioClip& clip)
+{
+    if (! juce::isPositiveAndBelow (t, cr::maxAudioTracks) || ! clip.sample) return;
+    const juce::ScopedLock sl (lock);
+    auto& clips = sess.audioTracks[(size_t) t].clips;
+    const double ns = clip.start, ne = ns + audioClipTicks (clip);
+    std::vector<cr::AudioClip> keep;
+    for (auto c : clips)
+    {
+        const double cs = c.start, ce = cs + audioClipTicks (c);
+        if (! c.sample || ce <= ns + 0.5 || cs >= ne - 0.5) { keep.push_back (c); continue; }
+        const double framesPerTick = c.sample->sampleRate * 60.0 / (sess.bpm * cr::ppq);
+        if (cs < ns)   // head survives
+        {
+            auto head = c;
+            head.length = juce::jmax ((juce::int64) 0, (juce::int64) std::llround ((ns - cs) * framesPerTick));
+            if (head.length > 0) keep.push_back (head);
+        }
+        if (ce > ne)   // tail survives
+        {
+            auto tail = c;
+            const juce::int64 skip = (juce::int64) std::llround ((ne - cs) * framesPerTick);
+            tail.start = (int) std::round (ne);
+            tail.offset = c.offset + skip;
+            tail.length = c.length - skip;
+            if (tail.length > 0) keep.push_back (tail);
+        }
+    }
+    keep.push_back (clip);
+    clips = std::move (keep);
 }
 
 // ============================================================================
