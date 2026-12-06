@@ -421,6 +421,7 @@ struct Serializer
         set (o, "midi", mv);
         set (o, "strip", stripToVar (b.strip));
         set (o, "recordArm", b.recordArm);
+        set (o, "padLayout", b.padLayout);
         if (withPatterns)
         {
             juce::Array<var> pats;
@@ -452,6 +453,7 @@ struct Serializer
         }
         varToStrip (o.getProperty ("strip", var()), b.strip);
         b.recordArm = o.getProperty ("recordArm", true);
+        b.padLayout = juce::jlimit (0, 2, (int) o.getProperty ("padLayout", 0));
         if (withPatterns && o.hasProperty ("patterns"))
         {
             b.patterns.clear();

@@ -62,7 +62,7 @@ You can also pass `-DCRATE_PRODUCT_NAME="My Name"` when configuring. The build s
 
 ### Performance view
 
-- 16-pad and 64-pad grids, eight pages to reach all 128 pads, and the **Station** layout: eight big pads, eight volume faders, quick sound knobs (tune, decay, cutoff, reso, attack, saturate, pan, gain, lo-fi, filter type) and a 16-step sequencer for the selected pad. Use the ◀ ▶ arrows beside the steps to move between bars. On the last bar, ▶ adds a bar to the pattern (Undo takes it back).
+- 16-pad and 64-pad grids, eight pages to reach all 128 pads, and the **Station** layout: eight big pads, eight volume faders, quick sound knobs (tune, decay, cutoff, reso, attack, saturate, pan, gain, lo-fi, filter type) and a 16-step sequencer for the selected pad. Use the ◀ ▶ arrows beside the steps to move between bars. On the last bar, ▶ adds a bar to the pattern (Undo takes it back). Setting a step makes the bank loop its pattern, so Play plays your steps. The song view marks the bank **Looping**; tap the icon at the right of its track to go back to the song. A step you turn on plays once so you hear it.
 - Bank tabs A–H across 16 bank groups (128 banks).
 - Left panel:
   - **Velocity**: fixed velocity, pad Y-axis velocity, fixed MIDI velocity.
@@ -77,6 +77,7 @@ You can also pass `-DCRATE_PRODUCT_NAME="My Name"` when configuring. The build s
 
 ### Editor view
 
+- **Pad layout per bank**: 16, 64 or Station is remembered for each bank and saved with the session. Switching banks switches to that bank's layout.
 - **Duplicate bank**: right-click a bank tab (or press and hold it on a touch screen), or use the Banks menu in the Editor. There are two choices:
   - **Duplicate bank**: copies the sounds (every pad, sample and setting) into the next free bank, with one empty pattern.
   - **Duplicate bank with performance**: also copies the patterns, the bank's clips in the song, its scene slots and its song automation.

@@ -380,14 +380,26 @@ private:
         const int stepT = cr::barTicks() / 16;
         const int tick = (page * 16 + i) * stepT;
         const int pad = e.selectedPad;
+        bool added = false;
         e.checkpoint();
         {
             const juce::ScopedLock sl (e.getLock());
             auto& pat = bank.patterns[(size_t) juce::jlimit (0, (int) bank.patterns.size() - 1, bank.workingPattern)];
             if (tick >= pat.lengthTicks()) return;
             auto it = std::find_if (pat.notes.begin(), pat.notes.end(), [&] (const cr::Note& n) { return n.pad == pad && n.start >= tick && n.start < tick + stepT; });
-            if (it != pat.notes.end()) pat.notes.erase (it);
-            else pat.notes.push_back ({ pad, -1, tick, stepT, e.fixedVelocity.load() });
+            if (it != pat.notes.end()) { pat.notes.erase (it); added = false; }
+            else { pat.notes.push_back ({ pad, -1, tick, stepT, e.fixedVelocity.load() }); added = true; }
+        }
+        // steps live in the bank's pattern: make the bank loop it so Play plays the steps
+        // (the song view marks the bank "Looping"; its icon there goes back to the song)
+        const int b = e.selectedBank;
+        if (bank.source != cr::TrackSource::pattern || bank.playingPattern != bank.workingPattern)
+            e.launchPattern (b, bank.workingPattern);
+        // hear the step you placed
+        if (added && ! e.isPlaying())
+        {
+            e.padDown (b, pad, e.fixedVelocity.load());
+            juce::Timer::callAfterDelay (180, [b, pad] { Engine::get().padUp (b, pad); });
         }
         repaint();
     }
@@ -697,7 +709,13 @@ public:
         for (int i = 0; i < 3; ++i)
         {
             auto* b = layoutButtons.add (new juce::TextButton (layouts[i]));
-            b->onClick = [this, i] { layout = i; page = 0; refresh(); };
+            b->onClick = [this, i]
+            {
+                layout = i; page = 0;
+                auto& bk = currentBank();
+                if (bk.created) bk.padLayout = i;   // each bank keeps its own layout
+                refresh();
+            };
             b->setColour (juce::TextButton::buttonOnColourId, Pal::surface3);
             b->setColour (juce::TextButton::textColourOnId, Pal::text);
             addAndMakeVisible (b);
@@ -736,6 +754,11 @@ public:
     {
         auto& e = Engine::get();
         auto& bank = currentBank();
+        if (bank.created && bank.padLayout != layout)
+        {
+            layout = juce::jlimit (0, 2, bank.padLayout);   // switching banks switches to that bank's layout
+            page = 0;
+        }
         const int mode = e.padMode.load();
         const bool keys = bank.created && currentPad().keysMode;
         keysBtn.setToggleState (keys, juce::dontSendNotification);

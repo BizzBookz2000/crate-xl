@@ -386,6 +386,7 @@ struct Bank
     BankMidi midi;
     Strip strip;
     bool recordArm = true;
+    int padLayout = 0;   // Performance view layout for this bank: 0 = 16 pads, 1 = 64 pads, 2 = Station
 };
 
 struct SongClip

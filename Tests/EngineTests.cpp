@@ -417,6 +417,26 @@ int main (int argc, char** argv)
         // ENG-05: launching a pattern updates right away and doesn't need a dead flag
         e.launchPattern (3, otherPat);
         check (s.banks[3].source == cr::TrackSource::pattern && s.banks[3].playingPattern == otherPat, "launchPattern while stopped sets the pattern");
+        // station steps: a bank following the song (no clips) is silent; launching its pattern
+        // (what setting a step now does) makes Play play the steps
+        {
+            const juce::ScopedLock sl (e.getLock());
+            auto& pat = s.banks[3].patterns[(size_t) otherPat];
+            pat.notes.clear();
+            for (int st = 0; st < 16; st += 4) pat.notes.push_back ({ 0, -1, st * (cr::barTicks() / 16), cr::barTicks() / 16, 1.0f });
+            s.banks[3].source = cr::TrackSource::song;
+        }
+        render (e, 1.5);
+        e.setPosition (0); e.play();
+        const auto quiet = render (e, 1.0);
+        e.stop();
+        e.launchPattern (3, otherPat);
+        e.setPosition (0); e.play();
+        const auto loud = render (e, 1.0);
+        e.stop();
+        check (quiet.getMagnitude (0, quiet.getNumSamples()) < 1.0e-4f && loud.getMagnitude (0, loud.getNumSamples()) > 0.01f,
+               "station steps play once the bank loops its pattern");
+
         e.deleteBank (3);
         if (t >= 0) e.deleteAudioTrack (t);
         e.selectedBank = 0;
