@@ -495,6 +495,21 @@ public:
             g.reduceClipRegion (lanes);
             if (isBank) paintBankClips (g, key, lane, col);
             else paintAudioClips (g, key - 1000, lane, col);
+            // a bank looping its own pattern doesn't follow the song: say so, so its sound
+            // is never a mystery after the song clips are deleted
+            if (isBank && s.banks[(size_t) key].source == cr::TrackSource::pattern)
+            {
+                const auto& bk = s.banks[(size_t) key];
+                const juce::String pn = juce::isPositiveAndBelow (bk.playingPattern, (int) bk.patterns.size()) ? bk.patterns[(size_t) bk.playingPattern].name : juce::String ("pattern");
+                g.setColour (col.withAlpha (0.10f));
+                g.fillRect (lane.withTrimmedBottom (1));
+                g.setColour (col.withAlpha (0.8f));
+                g.drawRect (lane.withTrimmedBottom (1), 1);
+                auto tag = lane.reduced (8, 0).removeFromRight (juce::jmin (lane.getWidth() - 16, 330)).withSizeKeepingCentre (juce::jmin (lane.getWidth() - 16, 330), 18);
+                g.setColour (Pal::bg.withAlpha (0.85f));
+                g.fillRoundedRectangle (tag.toFloat(), 4.0f);
+                drawCaps (g, "Looping " + pn + ", not the song: tap the icon at the right to follow the song", tag.reduced (6, 0), juce::Justification::centredRight, col.brighter (0.4f), 9.0f);
+            }
             g.restoreState();
 
             // follow-song indicator

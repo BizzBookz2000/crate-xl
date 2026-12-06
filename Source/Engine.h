@@ -545,6 +545,9 @@ private:
     double preRollLeft = 0.0;            // ticks of count-in left
     double position = 0.0, playStartPosition = 0.0, recordStartTick = 0.0;
     std::array<bool, cr::numBanks> recordedInto {};   // banks that got notes during the current recording
+    // banks that recording switched from the song to looping their pattern; Stop puts them back
+    // (otherwise they keep looping after the song clips are deleted: "ghost" notes)
+    std::array<bool, cr::numBanks> recordTookOver {};
     int lastLaunchedScene = 0;
     std::vector<cr::Pattern> patternClipboard;
     struct CopiedClip { cr::SongClip clip; cr::Pattern pattern; };

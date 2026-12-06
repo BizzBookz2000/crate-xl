@@ -168,6 +168,7 @@ void Engine::takeOverBankForRecording (int b, double tick)
     bank.playingPattern = bank.workingPattern;
     bank.queued = {};
     patternOrigin[(size_t) b] = origin;
+    recordTookOver[(size_t) b] = true;
 }
 
 void Engine::handleLiveEvent (const LiveEvent& le, int offset, double tick, bool synthetic)

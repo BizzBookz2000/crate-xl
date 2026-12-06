@@ -418,6 +418,14 @@ void Engine::stop()
         inPreRoll = false;
         preRollLeft = 0.0;
         pendingRecords.clear();
+        // banks that recording switched to looping their pattern follow the song again
+        for (int b = 0; b < cr::numBanks; ++b)
+            if (recordTookOver[(size_t) b])
+            {
+                recordTookOver[(size_t) b] = false;
+                auto& bk = sess.banks[(size_t) b];
+                if (bk.source == cr::TrackSource::pattern) bk.source = cr::TrackSource::song;
+            }
         if (! wasPlaying || behaviours.stopBehaviour == 0)
             position = sess.loopOn ? (double) sess.loopStart : 0.0;
         else
@@ -535,6 +543,7 @@ void Engine::setRecording (bool shouldRecord)
                 bank.source = cr::TrackSource::pattern;
                 bank.playingPattern = bank.workingPattern;
                 patternOrigin[(size_t) b] = position;
+                recordTookOver[(size_t) b] = true;
             }
             else if (! anyAudioArmed && bank.playingPattern != bank.workingPattern)
             {
@@ -573,7 +582,7 @@ void Engine::setRecording (bool shouldRecord)
                     getRecordingsFolder().createDirectory();
                     if (auto w = createWavWriter (f, sampleRate, 2, behaviours.recordBitDepth))
                     {
-                        trackWriters[(size_t) t] = std::make_unique<juce::AudioFormatWriter::ThreadedWriter> (w.release(), diskWriterThread, 65536);
+                        trackWriters[(size_t) t] = std::make_unique<juce::AudioFormatWriter::ThreadedWriter> (w.release(), diskWriterThread, juce::jmax (65536, (int) (sampleRate * 10.0)));
                         trackRecordFiles[(size_t) t] = f;
                         trackRecordedFrames[(size_t) t] = 0;
                     }

@@ -109,6 +109,9 @@ You can also pass `-DCRATE_PRODUCT_NAME="My Name"` when configuring. The build s
 - **Scenes**: a pattern grid per track; launches quantised to 1 beat, or 1/2/4/8 bars. Capture, duplicate, rename, reorder, and paste a scene to the end of the song.
 - **Loop button**: with Loop on, playback repeats between the loop markers, and a pattern playing on its own repeats. With Loop off, nothing repeats. A pattern plays once, and recording keeps running forward, so the pattern grows a bar at a time as you play past its end.
 - **Recording puts the pattern in place**: as soon as you record, what you've recorded appears (and grows while you record) on the bank's song track, at the spot where you recorded it and as long as it played (in whole loops). It also goes into the scene grid (the last scene you launched, or the next free one). The pattern chip at the bottom still works for dragging copies anywhere. Turning Record off while playing keeps the loop going, so you can keep overdubbing.
+- **Patterns vs the song**:
+  - Recording switches a bank to loop its pattern, and Stop puts it back on the song. That also happens after you turn Record off while playing, or record nothing.
+  - A bank that's looping a pattern rather than following the song is highlighted in the song view with a **Looping ...** label. Tap the icon at the right of its track to make it follow the song again.
 - **Recording several things at once**:
   - Any record-armed bank records when you play it, not just the selected one. A bank joins in at the start of the loop pass you play it in, and banks you don't play keep following the song.
   - Pads record while audio tracks are armed, so you can record audio and MIDI together.

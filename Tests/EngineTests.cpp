@@ -378,6 +378,42 @@ int main (int argc, char** argv)
         const auto n16 = s.banks[3].patterns[(size_t) otherPat].notes.size();
         check (n16 >= 6, "note repeat records every hit while recording (" + juce::String ((int) n16) + " notes in ~2 beats)");
 
+        // ghost notes: a bank recording switched to its pattern follows the song again after Stop,
+        // also when Record was turned off while playing, or nothing was recorded
+        {
+            const juce::ScopedLock sl (e.getLock());
+            s.banks[3].source = cr::TrackSource::song;
+            s.banks[3].patterns[(size_t) otherPat].notes.clear();
+        }
+        e.selectedBank = 3;
+        e.setPosition (0);
+        e.setRecording (true);
+        render (e, 0.2);
+        e.padDown (3, 0, 0.8f);
+        render (e, 0.1);
+        e.padUp (3, 0);
+        render (e, 0.2);
+        e.setRecording (false);   // Record off while playing: the loop keeps going
+        check (s.banks[3].source == cr::TrackSource::pattern, "Record off while playing keeps the pattern looping");
+        render (e, 0.2);
+        e.stop();
+        check (s.banks[3].source == cr::TrackSource::song, "after Stop the bank follows the song again (no ghost loop)");
+        e.setPosition (0);
+        e.setRecording (true);   // nothing played
+        render (e, 0.3);
+        e.stop();
+        check (s.banks[3].source == cr::TrackSource::song, "a recording with nothing played leaves the bank on the song");
+        {
+            const juce::ScopedLock sl (e.getLock());
+            s.song.erase (std::remove_if (s.song.begin(), s.song.end(), [] (const cr::SongClip& c) { return c.bank == 3; }), s.song.end());
+        }
+        render (e, 1.5);   // let the test pad's 1-second sample finish ringing
+        e.setPosition (0);
+        e.play();
+        const auto out = render (e, 2.5);   // more than a full pass of the pattern
+        e.stop();
+        check (out.getMagnitude (0, out.getNumSamples()) < 1.0e-4f, "with its song clips deleted the bank is silent");
+
         // ENG-05: launching a pattern updates right away and doesn't need a dead flag
         e.launchPattern (3, otherPat);
         check (s.banks[3].source == cr::TrackSource::pattern && s.banks[3].playingPattern == otherPat, "launchPattern while stopped sets the pattern");
