@@ -62,7 +62,7 @@ You can also pass `-DCRATE_PRODUCT_NAME="My Name"` when configuring. The build s
 
 ### Performance view
 
-- 16-pad and 64-pad grids, eight pages to reach all 128 pads, and the **Station** layout: eight big pads, eight volume faders, quick sound knobs (tune, decay, cutoff, reso, attack, saturate, pan, gain, lo-fi, filter type) and a 16-step sequencer for the selected pad.
+- 16-pad and 64-pad grids, eight pages to reach all 128 pads, and the **Station** layout: eight big pads, eight volume faders, quick sound knobs (tune, decay, cutoff, reso, attack, saturate, pan, gain, lo-fi, filter type) and a 16-step sequencer for the selected pad. Use the ◀ ▶ arrows beside the steps to move between bars. On the last bar, ▶ adds a bar to the pattern (Undo takes it back).
 - Bank tabs A–H across 16 bank groups (128 banks).
 - Left panel:
   - **Velocity**: fixed velocity, pad Y-axis velocity, fixed MIDI velocity.

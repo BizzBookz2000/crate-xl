@@ -207,7 +207,8 @@ void IconButton::paintButton (juce::Graphics& g, bool over, bool down)
         }
         return;
     }
-    const float pad = r.getHeight() * 0.24f;
+    // margin from the shorter side, so tall narrow buttons still show their icon
+    const float pad = juce::jmin (r.getWidth(), r.getHeight()) * 0.24f;
     drawIcon (g, icon, r.reduced (pad), c);
 }
 

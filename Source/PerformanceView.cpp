@@ -632,7 +632,27 @@ public:
         }
         addChildComponent (steps);
         stepPrev.onClick = [this] { steps.page = juce::jmax (0, steps.page - 1); repaint(); steps.repaint(); };
-        stepNext.onClick = [this] { steps.page = juce::jmin (currentPatternBars() - 1, steps.page + 1); repaint(); steps.repaint(); };
+        stepNext.onClick = [this]
+        {
+            // on the last bar, the next-bar arrow adds a bar to the pattern
+            if (steps.page >= currentPatternBars() - 1)
+            {
+                auto& e = Engine::get();
+                auto& bank = currentBank();
+                if (! bank.created || currentPatternBars() >= 64) return;
+                e.checkpoint();
+                {
+                    const juce::ScopedLock sl (e.getLock());
+                    auto& pat = bank.patterns[(size_t) juce::jlimit (0, (int) bank.patterns.size() - 1, bank.workingPattern)];
+                    pat.length = (currentPatternBars() + 1) * cr::barTicks();
+                }
+                Nav::setStatus ("Pattern is now " + juce::String (currentPatternBars()) + " bars");
+            }
+            steps.page = juce::jmin (currentPatternBars() - 1, steps.page + 1);
+            repaint(); steps.repaint();
+        };
+        stepPrev.setFlat (false);
+        stepNext.setFlat (false);
         addChildComponent (stepPrev);
         addChildComponent (stepNext);
         stationLofi.choices = cr::lofiNames();
